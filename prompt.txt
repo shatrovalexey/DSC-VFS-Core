@@ -1,0 +1,159 @@
+# Промпт для воссоздания ядра dsc-vfs-core
+
+Ты — опытный Python-разработчик. Воссоздай проект **dsc-vfs-core** — ядро
+децентрализованного хранилища данных (вынесено из веб-приложения
+dsc-vfs-solvent в самостоятельную библиотеку). Проект должен полностью
+соответствовать описанию ниже: составу модулей, структуре, интерфейсам
+и поведению. Соблюдай стиль кода: докстроки на русском, аннотации типов,
+line-length 100.
+
+## Общая концепция ядра
+
+Ядро — библиотека, из которой собираются любые интерфейсы (веб/GUI/CLI).
+Оно НЕ содержит HTTP/FastAPI и не знает, как вызывается — только модели,
+ORM, репозитории, хранилища, шифрование, фоновые процессы и TLS.
+
+Требования: Python >= 3.11, PostgreSQL. Зависимости: pydantic>=2.6,
+sqlalchemy>=2.0, psycopg[binary]>=3.1, pycryptodome>=3.20, paramiko>=3.4,
+smbprotocol>=1.13, argon2-cffi>=23.1, cryptography>=42.0.
+
+## Структура репозитория
+
+```
+dsc-vfs-core/
+  pyproject.toml            # name = "dsc-vfs-core", src-layout
+  README.md                 # краткое описание + состав ядра
+  docs/
+    architecture.md         # слои ядра и что вызывающая сторона делает
+    usage.md                # установка, старт, хранилища, ключи, расширения
+    modules.md              # каталог модулей ядра
+  prompt.txt               # этот файл (инструкция по воспроизведению)
+  src/dsc_vfs_core/
+    __init__.py            # __version__ (читается из pyproject.toml)
+    models.py              # ORM: Base + таблицы
+    db.py                  # Database (движок + сессии) + Repos
+    repos/                 # один репозиторий на таблицу
+    settings.py            # AppSettings (pydantic) + ensure_*
+    crypto.py              # Argon2id, AES-256-GCM, RSA-OAEP
+    auth.py                # регистрация, вход, смена/восстановление, удаление
+    keyring.py             # UserKeyStore (локальный режим)
+    keyring_server.py     # KeyRingClient (изолированный IPC-процесс)
+    hooks.py               # ExtensionRegistry (http_open)
+    log.py                 # setup_logging/get_logger (stdout + ротация)
+    mailer.py              # send_code (SMTP или лог-режим)
+    mtls.py                # MTLSStore (CA, выпуск клиентских сертификатов)
+    tls.py                 # ensure_certificate (самоподписанный)
+    storage/
+      base.py              # StorageDriver, StorageError, open_url, retry
+      driver_cache.py      # DriverCache
+      factory.py           # build_driver, ALL_DRIVERS
+      manager.py           # StorageManager (репликация)
+      worker.py            # ChunkWorkerClient (IPC)
+      ftp.py ftps.py sftp.py imap.py webdav.py s3.py vk.py smb.py  # драйверы
+    py.typed
+```
+
+## Модули — контракты
+
+### models
+SQLAlchemy 2.0, `Base(DeclarativeBase)` и все таблицы: User, Account,
+FileItem, FileNode, Folder, UploadTask, AuthToken, VerificationCode,
+LoginChallenge, ClientCertificate, PublicLink, ShareDownload, UploadLog.
+Timezone-aware UTC. UUID-идентификаторы (`default_uid()`), индексы.
+
+### db
+`Database`: `__init__(url)`, `engine`, `session()` (контекстный менеджер),
+`repos` (Repos с доменными репозиториями), `create_all()`. Параметры:
+`SessionLocal` с повторными попытками на обрыве соединения.
+
+### repos/
+Тонкие классы-домены над `Database.session()`, по репозиторию на таблицу:
+users, accounts, files, folders, nodes, tasks, tokens, codes, certs, shares.
+Каждый: `__init__(db)` + `.get/by_username/create/...` — API по домену.
+
+### settings
+`AppSettings` (pydantic):
+- чтение: файл `config/settings.json` или путь из env `DSC_VFS_CONFIG`,
+  затем env-переменные (DB_*, API_*, SMTP_*, LOG_*, EXTENSION, KEYRING_ENABLED, …);
+- `ensure_dirs()`, `ensure_rsa_keys()`, `ensure_master_key()`,
+  `ensure_tls_certificate()` (самоподписанный сертификат + CA для mTLS);
+- поля: db_host/port/user/password/name (default "dsc_vfs_core"),
+  data_dir, chunk_size (200 KiB), upload_workers, rate_limit_max/window,
+  token_ttl_seconds (default 30 дн.), code_ttl_seconds (30 мин),
+  verify_account_on_save, extension (пусто), keyring_enabled (False),
+  api_host/port, tls_hosts, smtp_host/port/user/password/from,
+  rsa_private_pem/rsa_public_pem, master_key, log_level, app_env (prod/dev),
+  log_file, log_max_bytes, log_backup_count, config_file.
+
+### crypto
+- `hash_password(password)` → Argon2id-метка; `verify_password(p, hash)`;
+- `generate_user_key()` / `wrap_user_key(user_key, password)` /
+  `unwrap_user_key(cipher, password)` (RSA-2048-OAEP с серверным ключом);
+- `encrypt_part(plaintext, password)` / `decrypt_part(ciphertext, password)`
+  (AES-256-GCM с AAD);
+- `generate_rsa_keypair()`, `generate_master_key()`.
+
+### auth
+- `AuthError` (RuntimeError);
+- `register(db, settings, username, password, key_cipher)` — создание
+  пользователя + письмо-код подтверждения;
+- `verify_email(db, username, code)` — подтверждение e-mail;
+- `login(db, username, password)` — вход (запуск 2FA/выпуск токена);
+- `change_password(db, user_id, old_password, new_password, svc)` — смена;
+- `reset_password(db, settings, username, svc)` — восстановление;
+- `delete_account(db, user_id)` — удаление каскадом;
+- `hash_token`, `generate_token`, `generate_code`, `generate_random_password`.
+
+Контракт `KeyRingService` (Protocol, объявлен в auth.py):
+`rewrap_from_old(user_id, old_key_cipher, old_password, new_password) -> str`
+и `reset_key(user_id, new_password) -> str`. Конкретная реализация —
+вызывающей стороной (обычно web-слой).
+
+### keyring / keyring_server
+`UserKeyStore`: `set/get/delete(user_id)` + `public_key_pem`.
+`KeyRingClient`: изолированный multiprocessing.Process + pipe IPC,
+`start()`, `stop()`, `enabled`, `bind_user`, `reset_key`, `rewrap_from_old`,
+`wrap_key`, `unwrap_key`... Секреты (user_key) НЕ покидают процесса.
+
+### hooks
+`ExtensionRegistry`: `http_open(request, timeout=None, **kw)` (дефолт —
+прямой `urlopen`), `register(plugin)`, `set_http_open(callable)`.
+Глобальный экземпляр `hooks`. Расширение — модуль с функцией
+`register(hooks, settings)`, указанный в `settings.extension` (env EXTENSION).
+
+### log / mailer
+`setup_logging(level, log_file, log_max_bytes, log_backup_count)` — идемпотентная
+настройка root-логгера (stdout + ротация); `get_logger(name="dsc_vfs_core")`.
+`send_code(settings, to_email, code, purpose)` — SMTP или лог-режим
+(login_2fa — только SMTP).
+
+### mtls / tls
+`tls.ensure_certificate(data_dir, hosts, overwrite=False)` — самоподписанный
+HTTPS-сертификат (data/tls/cert.pem+key.pem).
+`mtls.MTLSStore(data_dir)`: `ensure_ca()`, `issue_certificate(label, sans)`.
+
+### storage/
+`base`: `StorageDriver` (store/fetch/purge/is_connected), `StorageError`,
+`open_url` (через `hooks.http_open`), `http_endpoint`, `http_error`,
+`http_read_body`, retry-хелперы, `DEFAULT_ACCOUNT_PATH`.
+`factory`: `build_driver(account)`, `ALL_DRIVERS`.
+`manager`: `StorageManager` — репликация (low/medium/high), выбор аккаунтов,
+удаление, миграция аккаунтов.
+`worker`: `ChunkWorkerClient` — изолированный процесс на store/fetch/purge.
+`driver_cache`: `DriverCache`.
+Драйверы: ftp.py (FTP), ftps.py (FTPS), sftp.py (SFTP), imap.py (IMAP),
+webdav.py (WebDAV), s3.py (S3), vk.py (VK), smb.py (SMB).
+
+## build/install
+
+```bash
+cd dsc-vfs-core
+pip install -e .            # editable
+# или сборка:
+python -m build && pip install dist/dsc_vfs_core-*.whl
+```
+
+## Проверки
+
+`ruff check src` (lint 100-col, target py311). Тесты ядра живут в
+вызывающем приложении (web имеет тесты на всё ядро).
