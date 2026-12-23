@@ -78,12 +78,14 @@ users, accounts, files, folders, nodes, tasks, tokens, codes, certs, shares.
 - `ensure_dirs()`, `ensure_rsa_keys()`, `ensure_master_key()`,
   `ensure_tls_certificate()` (самоподписанный сертификат + CA для mTLS);
 - поля: db_host/port/user/password/name (default "dsc_vfs_core"),
-  data_dir, chunk_size (200 KiB), upload_workers, rate_limit_max/window,
-  token_ttl_seconds (default 30 дн.), code_ttl_seconds (30 мин),
-  verify_account_on_save, extension (пусто), keyring_enabled (False),
-  api_host/port, tls_hosts, smtp_host/port/user/password/from,
-  rsa_private_pem/rsa_public_pem, master_key, log_level, app_env (prod/dev),
-  log_file, log_max_bytes, log_backup_count, config_file.
+  data_dir, chunk_size (200 KiB), upload_workers, storage_timeouts,
+  storage_retries, rate_limit_max/window, token_ttl_seconds (default 30 дн.),
+  code_ttl_seconds (30 мин), verify_account_on_save, extension (пусто),
+  keyring_enabled (False), max_active_uploads_per_user (5),
+  max_active_ops_per_user (4), api_host/port, tls_hosts,
+  smtp_host/port/user/password/from, rsa_private_pem/rsa_public_pem, master_key,
+  log_level, app_env (prod/dev), log_file, log_max_bytes, log_backup_count,
+  config_file.
 
 ### crypto
 - `hash_password(password)` → Argon2id-метка; `verify_password(p, hash)`;
