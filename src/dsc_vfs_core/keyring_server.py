@@ -458,6 +458,10 @@ class KeyRingClient:
             "user_id": user_id, "key_cipher": key_cipher, "password": password,
         })
 
+    def unwrap_key(self, user_id: int, key_cipher: str, password: str) -> None:
+        """Алиас `unwrap_store` (имя по контракту prompt.txt: `unwrap_key`)."""
+        self.unwrap_store(user_id, key_cipher, password)
+
     def generate_key(self, password: str) -> tuple[str, str]:
         """Сгенерировать ключ; вернуть (pending_token, key_cipher)."""
         result = self._dispatch(OP_GENERATE, {"password": password})

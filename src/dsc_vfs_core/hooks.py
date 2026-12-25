@@ -42,15 +42,24 @@ class ExtensionRegistry:
         """
         if self._http_open is not None:
             return self._http_open(request, timeout=timeout, **kwargs)
-        return urllib.request.urlopen(request, timeout=timeout)
+        return urllib.request.urlopen(request, timeout=timeout, **kwargs)
 
-    def register(self, plugin) -> None:
+    def register(self, plugin, settings=None) -> None:
         """Дать плугину возможность заменить хуки на свои реализации.
 
-        `plugin` — объект с методом `setup(registry)`, как ожидается от
-        entry-point плугина. Плугин вызывает
-        `registry.set_http_open(callable)` при настройке.
+        Поддерживаются два формата плугина:
+
+        * модуль с функцией `register(hooks, settings)` (основной контракт,
+          как описан в prompt.txt; вызывающий код обычно вызывает её напрямую,
+          этот метод добавлен для вызова через реестр);
+        * объект с методом `setup(registry)` (entry-point плугин).
+
+        Плугин вызывает `registry.set_http_open(callable)` при настройке.
         """
+        register_fn = getattr(plugin, "register", None)
+        if callable(register_fn):
+            register_fn(self, settings)
+            return
         setup = getattr(plugin, "setup", None)
         if callable(setup):
             setup(self)

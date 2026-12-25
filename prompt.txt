@@ -28,6 +28,16 @@ dsc-vfs-core/
     usage.md                # установка, старт, хранилища, ключи, расширения
     modules.md              # каталог модулей ядра
   prompt.txt               # этот файл (инструкция по воспроизведению)
+  scripts/
+    run-tests.sh           # прогон собственных тестов core (.venv + pytest)
+    run-runtime.sh         # запуск рантайм-ядра (без HTTP-сервера)
+  tests/
+    conftest.py            # общие фикстуры (settings во временном каталоге)
+    test_crypto.py         # шифрование: AES-256-GCM/AEAD, Argon2id, RSA
+    test_hooks.py          # реестр хуков (http_open, register/setup)
+    test_settings.py       # AppSettings: is_dev, database_url, save/load
+    test_log.py            # setup_logging/get_logger
+    test_db.py              # Database + create_all (пропуск без PostgreSQL)
   src/dsc_vfs_core/
     __init__.py            # __version__ (читается из pyproject.toml)
     models.py              # ORM: Base + таблицы
@@ -157,5 +167,7 @@ python -m build && pip install dist/dsc_vfs_core-*.whl
 
 ## Проверки
 
-`ruff check src` (lint 100-col, target py311). Тесты ядра живут в
-вызывающем приложении (web имеет тесты на всё ядро).
+`ruff check src` (lint 100-col, target py311). Собственные тесты ядра —
+`scripts/run-tests.sh` (поднимает .venv, ставит pytest, прогоняет `tests/`;
+test_db.py пропускается, если PostgreSQL недоступен). Web-приложение
+дополнительно прогоняет интеграционные тесты поверх ядра.

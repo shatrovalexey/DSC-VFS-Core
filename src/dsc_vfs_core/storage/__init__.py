@@ -9,8 +9,15 @@ from dsc_vfs_core.storage.sftp import SFTPDriver
 from dsc_vfs_core.storage.smb import SMBDriver
 from dsc_vfs_core.storage.vk import VKDriver
 from dsc_vfs_core.storage.webdav import WebDAVDriver
+from dsc_vfs_core.storage.driver_cache import DriverCache
+from dsc_vfs_core.storage.factory import ALL_DRIVERS, build_driver
+from dsc_vfs_core.storage.manager import StorageManager
+from dsc_vfs_core.storage.worker import ChunkWorkerClient
 
 __all__ = [
+    "ALL_DRIVERS",
+    "ChunkWorkerClient",
+    "DriverCache",
     "FTPDriver",
     "FTPSDriver",
     "IMAPDriver",
@@ -19,6 +26,8 @@ __all__ = [
     "SMBDriver",
     "StorageDriver",
     "StorageError",
+    "StorageManager",
     "VKDriver",
     "WebDAVDriver",
+    "build_driver",
 ]

@@ -74,3 +74,7 @@ class UserKeyStore:
     def drop(self, user_id: int) -> None:
         """Забыть ключ пользователя (например, при выходе)."""
         self._keys.pop(user_id, None)
+
+    def delete(self, user_id: int) -> None:
+        """Алиас `drop` (имя по контракту prompt.txt: `delete`)."""
+        self.drop(user_id)

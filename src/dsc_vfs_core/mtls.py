@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 from pathlib import Path
 
 from cryptography import x509
@@ -184,13 +185,17 @@ class MTLSStore:
         user_dir.mkdir(parents=True, exist_ok=True)
         cert_path = user_dir / f"{fingerprint}.crt.pem"
         cert_path.write_bytes(client_cert.public_bytes(serialization.Encoding.PEM))
-        # PKCS#12: сертификат + закрытый ключ клиента (без пароля контейнера).
+        # PKCS#12: сертификат + закрытый ключ клиента. Пароль контейнера —
+        # производная от user_key (тот же секрет, что у владельца), а не
+        # хардкод: .p12 можно открыть только владельцу ключа.
         p12_bytes = pkcs12.serialize_key_and_certificates(
             name=None,
             key=client_key,
             cert=client_cert,
             cas=[ca_cert],
-            encryption_algorithm=serialization.BestAvailableEncryption(b"dsc-vfs"),
+            encryption_algorithm=serialization.BestAvailableEncryption(
+                hashlib.sha256(user_key.encode("utf-8")).hexdigest().encode("utf-8")
+            ),
         )
         p12_path = user_dir / f"{fingerprint}.p12"
         p12_path.write_bytes(p12_bytes)

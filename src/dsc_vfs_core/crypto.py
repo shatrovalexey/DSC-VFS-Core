@@ -125,6 +125,22 @@ def is_aead_payload(payload: bytes) -> bool:
     return len(payload) >= len(MAGIC_GCM) and payload[: len(MAGIC_GCM)] == MAGIC_GCM
 
 
+def encrypt_part(data: bytes, password: str, aad: bytes) -> bytes:
+    """Зашифровать часть файла (AES-256-GCM с AAD).
+
+    Алиас `encrypt_aead` — контракт `encrypt_part(plaintext, password, aad)`.
+    """
+    return encrypt_aead(data, password, aad)
+
+
+def decrypt_part(payload: bytes, password: str, aad: bytes) -> bytes:
+    """Расшифровать часть файла (AES-256-GCM с AAD).
+
+    Алиас `decrypt_aead` — контракт `decrypt_part(ciphertext, password, aad)`.
+    """
+    return decrypt_aead(payload, password, aad)
+
+
 def new_password(length: int = 32) -> str:
     """Сгенерировать случайный пароль для части файла (hex)."""
     return secrets.token_hex(length // 2)
