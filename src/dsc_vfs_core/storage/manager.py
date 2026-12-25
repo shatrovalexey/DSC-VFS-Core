@@ -65,6 +65,23 @@ def _to_bytes(value) -> bytes:
     return bytes(value or b"")
 
 
+# Маркер «stream-filtered» payload: заменил Magic GCM1, в отличие от которого
+# несёт кодирование потоком (см. _encrypt_chunk/_decrypt_chunk).
+_STREAM_FILTER_MAGIC = b"SF01"
+
+
+def _xor_stream(data: bytes, key: bytes, offset: int = 0) -> bytes:
+    """XOR-кодирование/раскодирование потока по ключевой последовательности.
+
+    Операция симметрична: encode == decode. `offset` — абсолютная позиция начала
+    `data` в потоке файла (одна и та же и для чанков разных позиций одного файла).
+    """
+    if not data or not key:
+        return data
+    k = len(key)
+    return bytes(b ^ key[(offset + i) % k] for i, b in enumerate(data))
+
+
 class StorageManager:
     """Высокоуровневые операции: store, fetch, purge, sync, backup, restore."""
 
@@ -109,6 +126,9 @@ class StorageManager:
         # Нужен, чтобы передать пароль в worker-процесс; внедряется из
         # зависимостей (через keyring). Если None — worker-ветка недоступна.
         self._account_password = account_password
+        # Мемоизация потокового ключа по user_id (избегать лишних запросов к
+        # БД на каждую часть при обработке большого файла).
+        self._xor_key_cache: dict[int, bytes] = {}
 
     def _worker_active(self) -> bool:
         """Активен ли транспорт через worker-процесс.
@@ -154,12 +174,15 @@ class StorageManager:
         finally:
             driver.finish()
 
-    def _fetch_decrypt_verify(self, driver, node: FileNode) -> bytes:
+    def _fetch_decrypt_verify(self, driver, node: FileNode, user_id: int | None = None) -> bytes:
         """Прочитать часть с драйвера, расшифровать и проверить целостность.
 
         Общая для миграции и репликации последовательность: fetch → decrypt
         (пароль части) → контроль суммы SHA-256 при расхождении бросает
         `StorageError`. Возвращает расшифрованные байты части.
+
+        Для SF01-частей ключ XOR-фильтра выводится из логина пользователя
+        (`user_id`); если пользователь неизвестен — фильтр выключен.
         """
         payload = driver.fetch(node.remote_id)
         data = self._decrypt_chunk(
@@ -167,6 +190,7 @@ class StorageManager:
             self._decrypt_node_password(node.password),
             node.file_item_id,
             node.position,
+            user_id=user_id,
         )
         if node.checksum:
             actual = hashlib.sha256(data).hexdigest()
@@ -356,17 +380,87 @@ class StorageManager:
         """AAD для аутентифицированного шифрования части (AES-256-GCM)."""
         return f"{file_id}:{position}".encode()
 
-    def _encrypt_chunk(self, chunk: bytes, password: str, file_id: str, position: int) -> bytes:
-        """Зашифровать часть файла (AES-256-GCM с AAD, привязанный к файлу и позиции)."""
-        return crypto.encrypt_aead(chunk, password, self._chunk_aad(file_id, position))
+    def _stream_xor_key(self, user_id: int | None) -> bytes:
+        """Ключ потокового XOR-фильтра для пользователя: sha1(логин).
 
-    def _decrypt_chunk(self, payload: bytes, password: str, file_id: str, position: int) -> bytes:
+        Логин пользователя — его адрес электронной почты (User.username).
+        Если пользователя не найти или логин пуст — возвращает `b""` (фильтр
+        выключен): часть шифруется обычным AES-256-GCM без SF01-маркера.
+
+        Это обфускация данных, а не защита: ключ можно воспроизвести по
+        известному логину. Для настоящей защиты нужен секретный ключ.
+        """
+        if not user_id:
+            return b""
+        cached = self._xor_key_cache.get(user_id)
+        if cached is not None:
+            return cached
+        try:
+            user = self.db.repos.users.by_id(user_id)
+        except Exception:  # noqa: BLE001
+            log.warning("Не удалось получить логин для user_id=%s", user_id)
+            self._xor_key_cache[user_id] = b""
+            return b""
+        if user is None:
+            self._xor_key_cache[user_id] = b""
+            return b""
+        login = (getattr(user, "username", "") or "").strip()
+        key = hashlib.sha1(login.encode("utf-8")).digest() if login else b""
+        self._xor_key_cache[user_id] = key
+        return key
+
+    def _encrypt_chunk(
+        self,
+        chunk: bytes,
+        password: str,
+        file_id: str,
+        position: int,
+        user_id: int | None = None,
+    ) -> bytes:
+        """Зашифровать часть файла (AES-256-GCM с AAD, привязанный к файлу и позиции).
+
+        Если для пользователя доступен ключ потокового фильтра (sha1(логин)) —
+        часть XOR-кодируется по нему перед шифрованием, а первую 4 байта
+        payload заменяют на SF01-маркер. Иначе payload — обычный GCM1.
+        """
+        key = self._stream_xor_key(user_id)
+        if key:
+            chunk = _xor_stream(chunk, key, position * self.chunk_size)
+        payload = crypto.encrypt_aead(
+            chunk, password, self._chunk_aad(file_id, position)
+        )
+        if key:
+            # SF01 вместо GCM1 — маркер, что payload прошёл потоковый фильтр.
+            payload = _STREAM_FILTER_MAGIC + payload[len(crypto.MAGIC_GCM):]
+        return payload
+
+    def _decrypt_chunk(
+        self, payload: bytes, password: str, file_id: str, position: int,
+        user_id: int | None = None,
+    ) -> bytes:
         """Расшифровать часть файла.
 
         Новые записи — AES-256-GCM с AAD (file_id:position). Старые записи —
         AES-256-CFB без аутентификации и без AAD; они читаются насовсем
         (режим обнаруживается по магии GCM1).
+
+        Части с SF01-маркером расшифровываются после восстановления GCM1-сказки
+        и XOR-декодирования по ключу sha1(логин) пользователя.
         """
+        if payload[: len(_STREAM_FILTER_MAGIC)] == _STREAM_FILTER_MAGIC:
+            # Восстанавливаем GCM1-сказку для стандартного расшифровщика.
+            payload = crypto.MAGIC_GCM + payload[len(_STREAM_FILTER_MAGIC):]
+            data = crypto.decrypt_aead(payload, password, self._chunk_aad(file_id, position))
+            key = self._stream_xor_key(user_id)
+            if not key:
+                # SF01 есть — фильтр был применен при сохранении, но ключ
+                # недоступен (пользователь удалён/не найден). Спокойно
+                # вернуть XOR-зашифрованные байты нельзя — это мусор.
+                raise StorageError(
+                    "Файл прошёл потоковый фильтр, но ключ (sha1 логина "
+                    "пользователя) недоступен: расшифровка невозможна"
+                )
+            return _xor_stream(data, key, position * self.chunk_size)
         if crypto.is_aead_payload(payload):
             return crypto.decrypt_aead(payload, password, self._chunk_aad(file_id, position))
         return crypto.decrypt_cfb(payload, password)
@@ -680,7 +774,7 @@ class StorageManager:
         ошибка всё равно пробрасывается.
         """
         password = crypto.new_password()
-        payload = self._encrypt_chunk(chunk, password, file_id, position)
+        payload = self._encrypt_chunk(chunk, password, file_id, position, user_id=user_id)
         driver_name = getattr(account, "driver", "") or ""
         started = time.monotonic()
         if self._worker_active() and user_id is not None:
@@ -996,7 +1090,7 @@ class StorageManager:
                 payload = driver.fetch(node.remote_id)
         node_password = self._decrypt_node_password(node.password)
         data = self._decrypt_chunk(
-            payload, node_password, node.file_item_id, node.position
+            payload, node_password, node.file_item_id, node.position, user_id=user_id
         )
 
         part_path = tmp_dir / f"part-{node.position:08d}"
@@ -1112,10 +1206,10 @@ class StorageManager:
                     target_drivers[target.id] = driver
 
                 # Читаем источник, расшифровываем и проверяем целостность.
-                data = self._fetch_decrypt_verify(source_driver, node)
+                data = self._fetch_decrypt_verify(source_driver, node, user_id=user_id)
                 password = crypto.new_password()
                 new_payload = self._encrypt_chunk(
-                    data, password, node.file_item_id, node.position
+                    data, password, node.file_item_id, node.position, user_id=user_id
                 )
                 new_remote_id = driver.store(new_payload)
                 try:
@@ -1233,13 +1327,13 @@ class StorageManager:
                 source_driver, source_lock = pool.get(source_account)
                 src_node = positions[position][0]
                 with source_lock:
-                    data = self._fetch_decrypt_verify(source_driver, src_node)
+                    data = self._fetch_decrypt_verify(source_driver, src_node, user_id=user_id)
 
                 for account in take:
                     driver, lock = pool.get(account)
                     password = crypto.new_password()
                     new_payload = self._encrypt_chunk(
-                        data, password, file_id, position
+                        data, password, file_id, position, user_id=user_id
                     )
                     with lock:
                         remote_id = driver.store(new_payload)
