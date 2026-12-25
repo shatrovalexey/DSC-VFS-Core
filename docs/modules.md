@@ -17,7 +17,7 @@
 | `dsc_vfs_core.tls` | `ensure_certificate`, `load_certificate_pem` |
 | `dsc_vfs_core.storage.base` | `StorageDriver`, `StorageError`, `open_url`, `http_endpoint`, retry-хелперы |
 | `dsc_vfs_core.storage.factory` | `build_driver`, `ALL_DRIVERS` |
-| `dsc_vfs_core.storage.manager` | `StorageManager`, репликация, выбор аккаунтов |
+| `dsc_vfs_core.storage.manager` | `StorageManager`, репликация, выбор аккаунтов, потоковый XOR-фильтр (SF01) |
 | `dsc_vfs_core.storage.worker` | `ChunkWorkerClient` (IPC для store/fetch/purge) |
 | `dsc_vfs_core.storage.driver_cache` | `DriverCache` — кэш драйверов |
 | `dsc_vfs_core.storage.{ftp,ftps,sftp,imap,webdav,s3,vk,smb}` | Драйверы хранилищ |
