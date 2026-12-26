@@ -120,7 +120,7 @@ pip install dist/dsc_vfs_core-*.whl
 
 ## Лицензия
 
-Лицензия Шатрова Алексея Сергеевича (см. [LICENSE.pdf](https://github.com/shatrovalexey/DSC-VFS-Web/blob/main/LICENSE.pdf)).
+Лицензия Шатрова Алексея Сергеевича (см. [LICENSE](LICENSE)).
 
 Программный продукт «Децентрализованное невидимое хранилище», все версии.
 

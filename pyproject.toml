@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Ядро децентрализованного хранения данных: ORM, репозитории, хранилища, безопасность и фоновые процессы для любых интерфейсов"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Freeware" }
+license = { text = "Free for personal use / Commercial license required" }
 authors = [{ name = "Шатров Алексей Сергеевич", email = "mail@ashatrov.ru" }]
 keywords = ["decentralized", "storage", "core", "cryptography"]
 dependencies = [
