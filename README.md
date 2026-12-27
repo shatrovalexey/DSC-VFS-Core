@@ -2,7 +2,7 @@
 
 Ядро децентрализованного хранилища данных — вынесено из веб-приложения
 **dsc-vfs-solvent** как самостоятельная библиотека, пригодная для переиспользования
-в GUI-приложении (PySide6), CLI-адаптере или другом интерфейсе.
+в CLI-адаптере или другом интерфейсе.
 
 Ядро является «движком»: модели данных, ORM, репозитории, абстракции
 хранилищ, шифрование, безопасность, фоновые worker-процессы. **HTTP/FastAPI
@@ -80,17 +80,6 @@ pip install -e .
 Требования: Python >= 3.11, PostgreSQL. Зависимости (pydantic, sqlalchemy,
 psycopg[binary], pycryptodome, paramiko, smbprotocol, argon2-cffi,
 cryptography) ставятся автоматически через pip.
-
-## Для GUI-приложения (PySide6)
-
-Ядро не зависит от FastAPI/uvicorn/веба. Для GUI типичный путь:
-
-1. `pip install dsc-vfs-core` (или `pip install -e .` из этого каталога).
-2. Собрать `AppSettings` (файл config или env-переменные).
-3. Создать `Database`, `StorageManager`, `KeyRingClient` (если нужно).
-4. Подключить виджеты к нативным API ядра (auth/crypto/storage/repos).
-
-Подробности — в `docs/`.
 
 ## Известные точки расширения
 
