@@ -107,11 +107,4 @@ hooks.set_http_open(my_transport)
 Или указать модуль в настройке `extension` (env `EXTENSION`) — он будет
 лениво импортирован при старте, вызывающим кодом должен быть `register(hooks, settings)`.
 
-## Для GUI-проекта (PySide6)
-
-1. `pip install dsc-vfs-core` (или `-e` из каталога).
-2. `AppSettings` с вашим `config/settings.json` или env-переменными.
-3. `Database` + `StorageManager` + `KeyRingClient` (если нужны).
-4. Показывайте состояния/данные через свои виджеты — ядро не рендерит.
-
 См. [`architecture.md`](architecture.md) и [`prompt.txt`](../prompt.txt).
